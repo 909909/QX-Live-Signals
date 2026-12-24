@@ -2419,7 +2419,7 @@ function addSignal(a, pair, en, auto){
   let rec = sigs.find(x => x.cs === cs && x.pair === pair && (x.tf || 1) === TF);                 // one record per entry candle (safe after a refresh too)
   if(!rec){
     rec = {no: ++sigSeq, id: now + '_' + sigSeq, t: hm(cs), d: a.dir, conf: a.conf, pair, n: a.confN, cn: a.condN, nc: a.needC, nn: a.needN, cs, price: a.price, st: hms(en.at), skip: en.skipped, tf: TF, bot: autoOn ? 'auto' : 'manual', auto: !!auto, r: 'PENDING', rs: packWhy(a)};   // cs = open of the ENTRY candle (next candle)
-    sigs.push(rec); playLockSound(rec.d);
+    sigs.push(rec); playLockSound(rec.d); if(window.qxSend) qxSend(rec.pair, rec.d, rec.cs, rec.tf, rec.bot);
     TOT.t++; if(rec.d === 'UP') TOT.u++; else TOT.d++; statInc('t');                    // auto count, auto save
     if(sigs.length > 500) sigs.splice(0, sigs.length - 500);
     log.push({id: rec.id, t: new Date(sNow()).toLocaleTimeString('en-GB'), d: rec.d, r: 'PENDING', pair, cs: rec.cs, tf: TF}); renderLog();   // Today Summary: auto entry
@@ -3511,7 +3511,7 @@ function addOwn(a, pair, cs, tf){
   const at = sNow();
   D.list.push({no: ++D.seq, id: 's' + D.seq + '_' + cs, pair, cs, tf, t: hm(cs), st: hms(at), d: a.dir, conf: a.conf, r: 'PENDING'});
   D.came++; D.saved++; if(a.dir === 'UP') D.u++; else D.dn++;
-  save(); playLockSound(a.dir); paintData();
+  save(); playLockSound(a.dir); paintData(); if(window.qxSend) qxSend(pair, a.dir, cs, tf, 'scanner');
 }
 
 function setOn(v){
@@ -3743,6 +3743,34 @@ document.addEventListener('click', e => {
   el('busy_m').textContent = 'Stop it on the ' + NAME[active] + ' page first, then start this one.';
   el('busy').classList.add('open');
 }, true);
+})();
+</script>
+<!-- ===== Extension bridge ===== -->
+<div id="qxbar" style="position:fixed;left:8px;bottom:8px;z-index:9999;display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:10px;background:#17202e;color:#fff;font:600 11px system-ui,sans-serif;max-width:92vw">
+  <span id="qxstate">Extension: not connected</span>
+  <button id="qxtest" type="button" style="border:0;border-radius:6px;padding:5px 8px;background:#f59e0b;color:#000;font:700 11px system-ui">Test</button>
+</div>
+<script>
+(function(){
+  let last = 0;
+  const state = document.getElementById('qxstate');
+  const post = m => window.postMessage({qxFromPage: m}, location.origin);
+  // fireAt = the moment on THIS PHONE'S clock when the entry candle opens
+  function send(pair, direction, fireAt, tf, mode){
+    post({type:'SIGNAL', signal:{id: [pair, direction, Math.round(fireAt/1000), tf, mode].join('|'), pair, direction, fireAt, tf, mode}});
+  }
+  window.qxSend = (pair, direction, cs, tf, mode) => send(pair, direction, Date.now() + (cs - sNow()), tf, mode);
+  window.addEventListener('message', e => {
+    const r = e.source === window && e.data && e.data.qxFromExt;
+    if(!r) return;
+    last = Date.now();
+    state.textContent = 'Connected | Auto ' + (r.auto ? 'ON' : 'OFF') + ' | Quotex ' + (r.quotex ? 'open' : 'closed');
+    state.title = r.log;
+  });
+  document.getElementById('qxtest').onclick = () => {
+    if(confirm('Send a DEMO test trade: EUR/USD UP in 20 seconds?')) send('EUR/USD', 'UP', Date.now() + 20000, 1, 'test');
+  };
+  setInterval(() => { post({type:'PING'}); if(Date.now() - last > 7000) state.textContent = 'Extension: not connected'; }, 2000);
 })();
 </script>
 </body>
